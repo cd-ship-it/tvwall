@@ -1,9 +1,10 @@
 require('dotenv').config();
 const express = require('express');
+const fs = require('fs');
 const path = require('path');
 
 const { startScheduler } = require('./services/scheduler');
-const { getCampusDir } = require('./services/playlist');
+const { getCampusDir, loadConfig, getBackgroundPath } = require('./services/playlist');
 const apiRoutes = require('./routes/api');
 const controlRoutes = require('./routes/control');
 const uploadRoutes = require('./routes/upload');
@@ -30,16 +31,16 @@ app.use('/upload', uploadRoutes);
 // media/<campus>/featured/x.jpg on disk.
 app.use('/media', express.static(getCampusDir()));
 
-// Visible background art lives at the repo root (single source of truth) -
-// served directly from there so replacing it never requires a manual copy
-// into public/ that can go stale. Deliberately a *separate* file from
-// "wall box positions.jpg" (which stays green-box-only and is never
-// displayed) - see zonePositions.js. If this file hasn't been dropped in
-// yet, respond with no content rather than an Express error page; .wall's
-// CSS background-color fallback covers the gap until it exists.
-const WALL_BACKGROUND_PATH = path.join(__dirname, '..', 'wall_background.jpg');
+// Visible background art: prefer the Drive-synced file chosen on /control
+// (media/<campus>/background/...), else the repo-root Christmas fallback.
+// Deliberately separate from "wall box positions.jpg" (green-box scan only).
+const WALL_BACKGROUND_FALLBACK = path.join(__dirname, '..', 'wall_background_xmas.jpg');
 app.get('/assets/wall-background.jpg', (req, res) => {
-  res.sendFile(WALL_BACKGROUND_PATH, (err) => {
+  const selected = getBackgroundPath(loadConfig().background);
+  const filePath = selected && fs.existsSync(selected)
+    ? selected
+    : WALL_BACKGROUND_FALLBACK;
+  res.sendFile(filePath, (err) => {
     if (err) res.status(204).end();
   });
 });

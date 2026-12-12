@@ -3,6 +3,8 @@ const path = require('path');
 const {
   getPlaylist,
   getFullscreenFiles,
+  getBackgroundFiles,
+  resolveBackgroundFile,
   loadConfig,
   updateSettings,
 } = require('../services/playlist');
@@ -57,6 +59,11 @@ router.get('/api/status', (req, res) => {
     playlist: playlist.playlist,
     fullscreenFiles: getFullscreenFiles(),
     fullscreen: config.fullscreen,
+    backgroundFiles: getBackgroundFiles(),
+    background: {
+      file: resolveBackgroundFile(config.background),
+      saved: !!(config.background && config.background.file),
+    },
     countdown: config.countdown,
     regularHours: config.regularHours,
     manual: config.manual,
@@ -207,6 +214,29 @@ router.post('/api/fullscreen', express.json(), (req, res) => {
     mode: state.mode,
     display: describeNow(config),
     weekPreview: weekPreview(config),
+  });
+});
+
+// Persist the wall background image chosen from Drive background/.
+// After save, bump the display reload nonce so the kiosk picks it up.
+router.post('/api/background', express.json(), (req, res) => {
+  const file = typeof req.body.file === 'string' ? req.body.file.trim() : '';
+  if (!file) {
+    return res.status(400).json({ error: 'file is required' });
+  }
+  const available = new Set(getBackgroundFiles().map((f) => f.file));
+  if (!available.has(file)) {
+    return res.status(400).json({ error: 'file must exist in background' });
+  }
+  const config = updateSettings({ background: { file } });
+  requestReload();
+  res.json({
+    ok: true,
+    background: {
+      file: resolveBackgroundFile(config.background),
+      saved: true,
+    },
+    reload: state.reload,
   });
 });
 

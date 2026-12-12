@@ -343,6 +343,20 @@
   </section>
 
   <section>
+    <h2>Wall Background</h2>
+    <div class="status-line">Selected: <b id="background-label">-</b></div>
+    <div class="row" id="background-form">
+      <label class="field">
+        Image (from Drive background)
+        <select id="background-file"></select>
+      </label>
+      <button id="save-background" style="align-self: flex-end;">Save Background</button>
+      <span class="save-note" id="background-saved" style="display:none;">Saved — display reloading</span>
+    </div>
+    <div class="hint">Files come from Drive <code>background/</code> (synced locally). Dropdown defaults to the filename containing “default”. Fallback if nothing is available: repo <code>wall_background_xmas.jpg</code>. Saving reloads the wall display.</div>
+  </section>
+
+  <section>
     <h2>Display &amp; Server</h2>
     <div class="row">
       <button id="reload-display">Refresh Display</button>
@@ -586,6 +600,52 @@ function renderFullscreenFileOptions(files, selected) {
   }
 }
 
+function defaultBackgroundName(files) {
+  const match = (files || []).find((f) => /default/i.test(String(f.file || '').split('/').pop()));
+  return match ? match.file : '';
+}
+
+function renderBackgroundFileOptions(files, selected) {
+  const sel = document.getElementById('background-file');
+  const preferred = selected || defaultBackgroundName(files) || '';
+  const current = sel.value || preferred;
+  sel.innerHTML = '';
+
+  if (!files || !files.length) {
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = '(no files synced yet — sync Drive)';
+    sel.appendChild(none);
+    return;
+  }
+
+  (files || []).forEach((f) => {
+    const opt = document.createElement('option');
+    opt.value = f.file;
+    const isDefault = /default/i.test(String(f.file || '').split('/').pop());
+    opt.textContent = isDefault ? `${f.file} (default)` : f.file;
+    if (f.file === current) opt.selected = true;
+    sel.appendChild(opt);
+  });
+  if (current && ![...sel.options].some((o) => o.value === current)) {
+    const missing = document.createElement('option');
+    missing.value = current;
+    missing.textContent = `${current} (missing from disk)`;
+    missing.selected = true;
+    sel.appendChild(missing);
+  }
+}
+
+function syncBackgroundForm(data) {
+  if (isEditing(document.getElementById('background-form'))) return;
+  const bg = data.background || {};
+  renderBackgroundFileOptions(data.backgroundFiles, bg.file);
+  const file = document.getElementById('background-file').value;
+  document.getElementById('background-label').textContent = file
+    ? (bg.saved ? file : `${file} (default until saved)`)
+    : '(using wall_background_xmas.jpg fallback)';
+}
+
 function renderFullscreenDays(selectedDays) {
   const root = document.getElementById('fullscreen-days');
   const selected = new Set(selectedDays || []);
@@ -736,6 +796,7 @@ async function refresh() {
   syncScheduleForm(data.syncSchedule);
   syncCountdownForm(data.countdown);
   syncFullscreenForm(data);
+  syncBackgroundForm(data);
 
   document.getElementById('sync-cadence').textContent =
     (data.syncCadence && data.syncCadence.line) || '-';
@@ -895,6 +956,24 @@ document.getElementById('cancel-fullscreen').onclick = async () => {
     alert(result.error);
     return;
   }
+  refresh();
+};
+
+document.getElementById('save-background').onclick = async () => {
+  const file = document.getElementById('background-file').value;
+  if (!file) {
+    alert('Sync Drive first so background files appear, then choose one.');
+    return;
+  }
+  const result = await api('/background', {
+    method: 'POST',
+    body: JSON.stringify({ file }),
+  });
+  if (result.error) {
+    alert(result.error);
+    return;
+  }
+  flashSaved('background-saved');
   refresh();
 };
 

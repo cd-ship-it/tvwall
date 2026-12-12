@@ -60,6 +60,13 @@ function getFullscreenDir() {
   return path.join(getCampusDir(), 'fullscreen_img');
 }
 
+// media/<campus>/background/ - wall art images (Drive folder of the same
+// name under the campus). Operator picks one on /control; missing / unset
+// falls back to wall_background_xmas.jpg at the repo root.
+function getBackgroundDir() {
+  return path.join(getCampusDir(), 'background');
+}
+
 // media/<campus>/prayers-cache.json - local cache of the last successful
 // scrape of crosspointchurchsv.org/weekly-prayer (see prayerSync.js). Not
 // Drive content, but cached per-campus anyway for architectural
@@ -297,6 +304,28 @@ function getFullscreenFiles() {
   return scanMediaDir(getFullscreenDir(), null, '', FULLSCREEN_IMAGE_EXTENSIONS);
 }
 
+// Image entries from background/ for /control's wall-background picker.
+function getBackgroundFiles() {
+  return scanMediaDir(getBackgroundDir(), null, '', IMAGE_EXTENSIONS);
+}
+
+// Pick the Drive background file to serve: saved selection if still on
+// disk, else the file whose name contains "default", else null (caller
+// falls back to the repo-root xmas image).
+function resolveBackgroundFile(background) {
+  const files = getBackgroundFiles();
+  const saved = background && background.file;
+  if (saved && files.some((f) => f.file === saved)) return saved;
+  const namedDefault = files.find((f) => /default/i.test(path.basename(f.file)));
+  return namedDefault ? namedDefault.file : null;
+}
+
+function getBackgroundPath(background) {
+  const file = resolveBackgroundFile(background);
+  if (!file) return null;
+  return path.join(getBackgroundDir(), ...String(file).split('/'));
+}
+
 // Per-zone slide durations and wall hours live in a small, git-tracked
 // config file local to each machine, editable by hand or through /control.
 // Featured content itself stays fully automatic from the Drive sync - only
@@ -312,6 +341,7 @@ function loadConfig() {
       fullscreen: { ...DEFAULT_FULLSCREEN },
       countdown: normalizeCountdown(undefined),
       syncSchedule: normalizeSyncSchedule(undefined),
+      background: { file: null },
     };
   }
   try {
@@ -329,6 +359,11 @@ function loadConfig() {
       fullscreen: normalizeFullscreen(parsed.fullscreen),
       countdown: normalizeCountdown(parsed.countdown),
       syncSchedule: normalizeSyncSchedule(parsed.syncSchedule),
+      background: {
+        file: parsed.background && typeof parsed.background.file === 'string' && parsed.background.file
+          ? parsed.background.file
+          : null,
+      },
     };
   } catch {
     // Malformed config shouldn't take down the Featured playlist - fall
@@ -340,6 +375,7 @@ function loadConfig() {
       fullscreen: { ...DEFAULT_FULLSCREEN },
       countdown: normalizeCountdown(undefined),
       syncSchedule: normalizeSyncSchedule(undefined),
+      background: { file: null },
     };
   }
 }
@@ -388,6 +424,10 @@ module.exports = {
   getFullscreenDir,
   getFullscreenFiles,
   getFullscreenMedia,
+  getBackgroundDir,
+  getBackgroundFiles,
+  resolveBackgroundFile,
+  getBackgroundPath,
   getPlaylist,
   getRecentEvents,
   getRecentSlides,
