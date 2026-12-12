@@ -93,7 +93,9 @@ a{color:#ffffff}a:hover{color:#e6c46a}
 <div style="position: absolute; left: 2034px; top: 505px; width: 790px; display: flex; flex-direction: column; gap: 6px">
 <sc-if value="{{showChinese}}" hint-placeholder-val="{{ true }}">
 <div style="font-family: 'Noto Sans TC', sans-serif; font-weight: 400; font-size: 80px; line-height: 1.3; letter-spacing: 0.04em; color: #ffffff">{{zhLine1}}</div>
+<sc-if value="{{showZhLine2}}" hint-placeholder-val="{{ true }}">
 <div style="font-family: 'Noto Sans TC', sans-serif; font-weight: 400; font-size: 80px; line-height: 1.3; letter-spacing: 0.04em; color: #ffffff">{{zhLine2}}</div>
+</sc-if>
 </sc-if>
 <sc-if value="{{showEnglish}}" hint-placeholder-val="{{ false }}">
 <div style="font-family: 'Noto Sans TC', sans-serif; font-weight: 500; font-size: 60px; line-height: 1.25; color: #ffffff; margin-bottom: 18px">{{enLine1}}</div>
@@ -103,7 +105,7 @@ a{color:#ffffff}a:hover{color:#e6c46a}
 
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"minutes":{"editor":"int","default":5,"min":1,"max":99,"section":"Countdown"},"switchTime":{"editor":"text","default":"10:55","section":"Language switch (Pacific, 24-hour HH:MM)"},"language":{"editor":"enum","default":"auto","options":["auto","chinese","english"],"section":"Language switch (Pacific, 24-hour HH:MM)"},"zhLine1":{"editor":"text","default":"崇拜即將開始","section":"Chinese text"},"zhLine2":{"editor":"text","default":"請進禮堂安心靜候神","section":"Chinese text"},"enLine1":{"editor":"text","default":"Worship is about to begin.","section":"English text"},"enLine2":{"editor":"text","default":"Please enter the hall and quiet your heart before God.","section":"English text"},"$preview":{"width":2880,"height":1080}}'>
+<script type="text/x-dc" data-dc-script data-props='{"minutes":{"editor":"int","default":5,"min":1,"max":99,"section":"Countdown"},"startedGraceMinutes":{"editor":"int","default":10,"min":0,"max":99,"section":"Countdown"},"switchTime":{"editor":"text","default":"10:55","section":"Language switch (Pacific, 24-hour HH:MM)"},"language":{"editor":"enum","default":"auto","options":["auto","chinese","english"],"section":"Language switch (Pacific, 24-hour HH:MM)"},"zhLine1":{"editor":"text","default":"崇拜即將開始","section":"Chinese text"},"zhLine2":{"editor":"text","default":"請進禮堂安心靜候神","section":"Chinese text"},"zhStarted":{"editor":"text","default":"崇拜已經開始","section":"Chinese text"},"enLine1":{"editor":"text","default":"Worship is about to begin.","section":"English text"},"enLine2":{"editor":"text","default":"Please enter the hall and quiet your heart before God.","section":"English text"},"$preview":{"width":2880,"height":1080}}'>
 class Component extends DCLogic {
   componentDidMount() {
     this.restart();
@@ -115,9 +117,24 @@ class Component extends DCLogic {
   componentDidUpdate(prevProps) {
     if (prevProps && prevProps.minutes !== this.props.minutes) this.restart();
   }
+  queryNum(name, fallback) {
+    try {
+      const q = new URLSearchParams(location.search).get(name);
+      if (q != null && q !== '') {
+        const n = Number(q);
+        if (Number.isFinite(n)) return n;
+      }
+    } catch {}
+    return fallback;
+  }
   mins() {
-    const m = Number(this.props.minutes ?? 5);
+    const m = this.queryNum('minutes', Number(this.props.minutes ?? 5));
     return m >= 1 && m <= 99 ? Math.floor(m) : 5;
+  }
+  startedGraceMins() {
+    const m = this.queryNum('after', Number(this.props.startedGraceMinutes ?? 10));
+    if (!Number.isFinite(m) || m < 0) return 10;
+    return Math.min(99, Math.floor(m));
   }
   fmt(ms) {
     const t = Math.max(0, Math.ceil(ms / 1000));
@@ -180,6 +197,7 @@ class Component extends DCLogic {
     const SWITCH_TIME = this.props.switchTime ?? '10:55';
     const ZH_LINE_1 = this.props.zhLine1 ?? '崇拜即將開始';
     const ZH_LINE_2 = this.props.zhLine2 ?? '請進禮堂安心靜候神';
+    const ZH_STARTED = this.props.zhStarted ?? '崇拜已經開始';
     const EN_LINE_1 = this.props.enLine1 ?? 'Worship is about to begin.';
     const EN_LINE_2 = this.props.enLine2 ?? 'Please enter the hall and quiet your heart before God.';
     // ====================================================================
@@ -187,10 +205,17 @@ class Component extends DCLogic {
     const switchMin = sw ? Number(sw[1]) * 60 + Number(sw[2]) : 10 * 60 + 55;
     const lang = this.props.language ?? 'auto';
     const english = lang === 'english' || (lang === 'auto' && t.h * 60 + t.m >= switchMin);
+    const endAt = this.end || now + this.mins() * 60000;
+    const remainingMs = endAt - now;
+    const graceMs = this.startedGraceMins() * 60000;
+    // Chinese service only: after countdown hits zero, keep "worship has
+    // started" up for startedGraceMinutes (default 10).
+    const chineseStarted = !english && remainingMs <= 0 && remainingMs > -graceMs;
     return {
       showChinese: !english,
       showEnglish: english,
-      zhLine1: ZH_LINE_1,
+      showZhLine2: !chineseStarted,
+      zhLine1: chineseStarted ? ZH_STARTED : ZH_LINE_1,
       zhLine2: ZH_LINE_2,
       enLine1: EN_LINE_1,
       enLine2: EN_LINE_2,

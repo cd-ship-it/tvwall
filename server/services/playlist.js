@@ -275,6 +275,8 @@ const DEFAULT_SETTINGS = {
   countdown: {
     enabled: DEFAULT_COUNTDOWN.enabled,
     minutes: DEFAULT_COUNTDOWN.minutes,
+    chineseAfterMinutes: DEFAULT_COUNTDOWN.chineseAfterMinutes,
+    switchTime: DEFAULT_COUNTDOWN.switchTime,
     windows: DEFAULT_COUNTDOWN.windows.map((w) => ({ days: [...w.days], start: w.start })),
   },
   syncSchedule: {

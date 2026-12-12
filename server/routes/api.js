@@ -39,7 +39,8 @@ router.get('/state', (req, res) => {
       ? {
           enabled: config.countdown.enabled !== false,
           minutes: config.countdown.minutes,
-          url: `/countdown/Main.dc.html?minutes=${encodeURIComponent(config.countdown.minutes || 5)}`,
+          chineseAfterMinutes: config.countdown.chineseAfterMinutes,
+          url: `/countdown/Main.dc.html?minutes=${encodeURIComponent(config.countdown.minutes || 5)}&after=${encodeURIComponent(config.countdown.chineseAfterMinutes ?? 10)}`,
         }
       : null,
     manualUrl: config.manual && config.manual.enabled ? config.manual.url : null,

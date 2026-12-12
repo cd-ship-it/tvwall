@@ -217,6 +217,10 @@
         Length (minutes)
         <input type="number" id="countdown-minutes" min="1" max="99" step="1" />
       </label>
+      <label class="field">
+        Chinese after-start (minutes)
+        <input type="number" id="countdown-after" min="0" max="99" step="1" />
+      </label>
     </div>
     <div id="countdown-windows-list"></div>
     <div class="row" style="margin-top: 8px;">
@@ -224,7 +228,7 @@
       <button id="save-countdown">Save Countdown Schedule</button>
       <span class="save-note" id="countdown-saved" style="display:none;">Saved</span>
     </div>
-    <div class="hint">Default: Sunday 9:25am and 10:55am, five minutes each, then back to Dashboard / Fullscreen / Manual / black. Highest priority — overrides Fullscreen and Manual while a window is active. Same-day windows only; overlapping starts are rejected.</div>
+    <div class="hint">Default: Sunday 9:25am and 10:55am, five minutes each. Chinese (before 10:55) then shows 「崇拜已經開始」 for the after-start minutes (default 10), then back to Dashboard / Fullscreen / Manual / black. Highest priority — overrides Fullscreen and Manual while a window is active. Same-day windows only; overlapping starts are rejected.</div>
   </section>
 
   <section>
@@ -658,8 +662,10 @@ function addCountdownRow(window) {
 function syncCountdownForm(countdown) {
   const list = document.getElementById('countdown-windows-list');
   const mins = document.getElementById('countdown-minutes');
-  if (isEditing(list) || document.activeElement === mins) return;
+  const after = document.getElementById('countdown-after');
+  if (isEditing(list) || document.activeElement === mins || document.activeElement === after) return;
   mins.value = (countdown && countdown.minutes) || 5;
+  after.value = countdown && countdown.chineseAfterMinutes != null ? countdown.chineseAfterMinutes : 10;
   list.innerHTML = '';
   ((countdown && countdown.windows) || []).forEach((w) => addCountdownRow(w));
 }
@@ -673,6 +679,8 @@ async function saveCountdown(enabledOverride) {
     body: JSON.stringify({
       enabled,
       minutes: Number(document.getElementById('countdown-minutes').value),
+      chineseAfterMinutes: Number(document.getElementById('countdown-after').value),
+      switchTime: '10:55',
       windows: collectCountdownWindows(),
     }),
   });
@@ -744,8 +752,11 @@ async function refresh() {
       })
       .join(' · ');
     const live = data.mode === 'countdown' ? ' · showing now' : '';
+    const after = cd.chineseAfterMinutes != null ? cd.chineseAfterMinutes : 10;
     document.getElementById('countdown-label').textContent = on
-      ? `${slots || '(no start times)'} · ${cd.minutes || 5} min${live}`
+      ? `${slots || '(no start times)'} · ${cd.minutes || 5} min` +
+        (after ? ` + ${after}m Chinese after-start` : '') +
+        live
       : `Off${slots ? ` (saved: ${slots})` : ''}`;
   }
 

@@ -11,10 +11,14 @@ const DEFAULT_REGULAR_HOURS = [{ days: ['Sun'], start: '09:00', end: '15:00' }];
 const DEFAULT_MANUAL = { enabled: false, url: '' };
 const DEFAULT_FULLSCREEN = { file: null, days: [], start: null, end: null };
 // Highest-priority cover: worship countdown page (CountdownClock/). Defaults
-// match Sunday Chinese service (9:25) and English service (10:55), five minutes each.
+// match Sunday Chinese service (9:25) and English service (10:55), five minutes
+// each. Chinese windows (start before switchTime) also keep the page up for
+// chineseAfterMinutes after the countdown so "崇拜已經開始" can show.
 const DEFAULT_COUNTDOWN = {
   enabled: true,
   minutes: 5,
+  chineseAfterMinutes: 10,
+  switchTime: '10:55',
   windows: [
     { days: ['Sun'], start: '09:25' },
     { days: ['Sun'], start: '10:55' },
@@ -150,15 +154,45 @@ function countdownMinutes(rawMinutes) {
   return n;
 }
 
+function countdownAfterMinutes(rawMinutes) {
+  if (rawMinutes === 0 || rawMinutes === '0') return 0;
+  const n = positiveInt(rawMinutes);
+  if (n == null) return DEFAULT_COUNTDOWN.chineseAfterMinutes;
+  if (n > 99) return DEFAULT_COUNTDOWN.chineseAfterMinutes;
+  return n;
+}
+
+function countdownSwitchMinutes(raw) {
+  const clock = normalizeClock(raw) || DEFAULT_COUNTDOWN.switchTime;
+  return parseTimeToMinutes(clock);
+}
+
+function isChineseCountdownSlot(slot, switchMin) {
+  if (!slot || !slot.start) return false;
+  return parseTimeToMinutes(slot.start) < switchMin;
+}
+
+function countdownSlotDurationMinutes(countdown, slot) {
+  const minutes = countdownMinutes(countdown && countdown.minutes);
+  if (!isChineseCountdownSlot(slot, countdownSwitchMinutes(countdown && countdown.switchTime))) {
+    return minutes;
+  }
+  return minutes + countdownAfterMinutes(countdown && countdown.chineseAfterMinutes);
+}
+
 function normalizeCountdown(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return {
       enabled: DEFAULT_COUNTDOWN.enabled,
       minutes: DEFAULT_COUNTDOWN.minutes,
+      chineseAfterMinutes: DEFAULT_COUNTDOWN.chineseAfterMinutes,
+      switchTime: DEFAULT_COUNTDOWN.switchTime,
       windows: DEFAULT_COUNTDOWN.windows.map(cloneCountdownWindow),
     };
   }
   const minutes = countdownMinutes(raw.minutes);
+  const chineseAfterMinutes = countdownAfterMinutes(raw.chineseAfterMinutes);
+  const switchTime = normalizeClock(raw.switchTime) || DEFAULT_COUNTDOWN.switchTime;
   const windows = Array.isArray(raw.windows)
     ? raw.windows
         .map((w) => ({
@@ -170,6 +204,8 @@ function normalizeCountdown(raw) {
   return {
     enabled: raw.enabled !== false,
     minutes,
+    chineseAfterMinutes,
+    switchTime,
     windows,
   };
 }
@@ -184,10 +220,10 @@ function endClockFromStart(start, minutes) {
 
 function countdownActiveWindows(countdown, now = new Date()) {
   if (!countdown || countdown.enabled === false) return [];
-  const minutes = countdownMinutes(countdown.minutes);
   const active = [];
   for (const slot of countdown.windows || []) {
-    const end = endClockFromStart(slot.start, minutes);
+    const duration = countdownSlotDurationMinutes(countdown, slot);
+    const end = endClockFromStart(slot.start, duration);
     if (!end) continue;
     const window = { days: slot.days, start: slot.start, end };
     if (isWithinWindow(window, now)) active.push(window);
@@ -440,18 +476,30 @@ function validateFullscreen({ file, days, start, end }, availableNames) {
   };
 }
 
-function validateCountdown({ enabled, minutes, windows }) {
+function validateCountdown({ enabled, minutes, chineseAfterMinutes, switchTime, windows }) {
   if (typeof enabled !== 'boolean') return { error: 'enabled must be true or false' };
   const mins = positiveInt(minutes);
   if (!mins || mins > 99) return { error: 'countdown length must be 1–99 minutes' };
+  let after = 0;
+  if (chineseAfterMinutes === 0 || chineseAfterMinutes === '0') {
+    after = 0;
+  } else {
+    after = positiveInt(chineseAfterMinutes);
+    if (after == null || after > 99) {
+      return { error: 'Chinese after-start length must be 0–99 minutes' };
+    }
+  }
+  const switchClock = normalizeClock(switchTime) || DEFAULT_COUNTDOWN.switchTime;
   if (!Array.isArray(windows)) return { error: 'windows must be an array' };
   const normalized = [];
+  const draft = { minutes: mins, chineseAfterMinutes: after, switchTime: switchClock };
   for (let i = 0; i < windows.length; i++) {
     const w = windows[i] || {};
     const start = normalizeClock(w.start);
     if (!start) return { error: `window ${i + 1}: start must be HH:MM` };
-    if (!endClockFromStart(start, mins)) {
-      return { error: `window ${i + 1}: start + ${mins}m would cross midnight` };
+    const duration = countdownSlotDurationMinutes(draft, { start });
+    if (!endClockFromStart(start, duration)) {
+      return { error: `window ${i + 1}: start + ${duration}m would cross midnight` };
     }
     if (!Array.isArray(w.days) || w.days.length === 0) {
       return { error: `window ${i + 1}: pick at least one day` };
@@ -464,7 +512,7 @@ function validateCountdown({ enabled, minutes, windows }) {
   const expanded = normalized.map((w) => ({
     days: w.days,
     start: w.start,
-    end: endClockFromStart(w.start, mins),
+    end: endClockFromStart(w.start, countdownSlotDurationMinutes(draft, w)),
   }));
   for (let i = 0; i < expanded.length; i++) {
     for (let j = i + 1; j < expanded.length; j++) {
@@ -475,7 +523,13 @@ function validateCountdown({ enabled, minutes, windows }) {
   }
   return {
     ok: true,
-    countdown: { enabled, minutes: mins, windows: normalized },
+    countdown: {
+      enabled,
+      minutes: mins,
+      chineseAfterMinutes: after,
+      switchTime: switchClock,
+      windows: normalized,
+    },
   };
 }
 
