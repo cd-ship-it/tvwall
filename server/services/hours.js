@@ -487,8 +487,13 @@ function validateFullscreen({ days, start, end, duration }) {
   if (days.some((d) => !DAY_NAMES.includes(d))) {
     return { error: `days must be ${DAY_NAMES.join(', ')}` };
   }
-  const secs = positiveInt(duration);
-  if (!secs) return { error: 'photo duration must be a positive number of seconds' };
+  // Default 20s when omitted (e.g. stale control page); reject only if
+  // the client explicitly sent a non-positive value.
+  let secs = DEFAULT_FULLSCREEN.duration;
+  if (duration !== undefined && duration !== null && duration !== '') {
+    secs = positiveInt(duration);
+    if (!secs) return { error: 'photo duration must be a positive number of seconds' };
+  }
   return {
     ok: true,
     fullscreen: {
