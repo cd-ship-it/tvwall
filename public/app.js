@@ -687,6 +687,12 @@ const fullscreenOverlay = document.getElementById('fullscreen-overlay');
 const fullscreenVideoEl = document.getElementById('fullscreen-video');
 const fullscreenImageEl = document.getElementById('fullscreen-image');
 const fullscreenMissingEl = document.getElementById('fullscreen-missing');
+const fullscreenPlayer = new SequencePlayer(
+  fullscreenVideoEl,
+  fullscreenImageEl,
+  null,
+  'fullscreen_img'
+);
 const manualOverlay = document.getElementById('manual-overlay');
 const manualImageEl = document.getElementById('manual-image');
 const manualFrameEl = document.getElementById('manual-frame');
@@ -694,7 +700,6 @@ const manualMissingEl = document.getElementById('manual-missing');
 const offOverlay = document.getElementById('off-overlay');
 let countdownSrc = null;
 let fullscreenActive = false;
-let fullscreenSrc = null;
 let manualSrc = null;
 
 function isImageUrl(url) {
@@ -737,69 +742,27 @@ function hideCountdown() {
   countdownSrc = null;
 }
 
-function showFullscreenMedia(item, syncStamp) {
+// Loops every file in Drive fullscreen_img/ for the scheduled window.
+// Images use the configured duration; videos play natural length then advance.
+function showFullscreenMedia(payload) {
   showCover(fullscreenOverlay);
   fullscreenActive = true;
-
-  if (!item || !item.file) {
-    fullscreenVideoEl.classList.remove('visible');
-    fullscreenVideoEl.pause();
-    fullscreenVideoEl.removeAttribute('src');
-    fullscreenImageEl.classList.remove('visible');
-    fullscreenImageEl.removeAttribute('src');
+  const items = (payload && payload.items) || [];
+  if (!items.length) {
+    fullscreenPlayer.setItems([]);
     fullscreenMissingEl.classList.add('visible');
-    fullscreenSrc = null;
+    fullscreenMissingEl.textContent = 'no files in fullscreen_img';
     return;
   }
-
-  const path = `/media/fullscreen_img/${encodeMediaPath(item.file)}`;
-  // Identity is path + last Drive sync, not the random ?r= — otherwise the
-  // 5s poll would restart a looping video every tick. A new sync stamp
-  // still forces a fresh r so a same-name replacement is not cached.
-  const key = `${path}|${item.type}|${syncStamp || ''}`;
-  if (key === fullscreenSrc && item.type === 'video' && !fullscreenVideoEl.paused) return;
-  if (key === fullscreenSrc && item.type === 'image' && fullscreenImageEl.classList.contains('visible')) return;
-  fullscreenSrc = key;
-  const src = `${path}?r=${randomCacheParam()}`;
   fullscreenMissingEl.classList.remove('visible');
-
-  if (item.type === 'video') {
-    fullscreenImageEl.classList.remove('visible');
-    fullscreenImageEl.removeAttribute('src');
-    fullscreenVideoEl.onerror = () => {
-      fullscreenVideoEl.classList.remove('visible');
-      fullscreenMissingEl.classList.add('visible');
-    };
-    fullscreenVideoEl.classList.add('visible');
-    fullscreenVideoEl.src = src;
-    const playPromise = fullscreenVideoEl.play();
-    if (playPromise && playPromise.catch) playPromise.catch(() => {});
-  } else {
-    fullscreenVideoEl.classList.remove('visible');
-    fullscreenVideoEl.pause();
-    fullscreenVideoEl.removeAttribute('src');
-    fullscreenImageEl.onload = () => {
-      fullscreenMissingEl.classList.remove('visible');
-      fullscreenImageEl.classList.add('visible');
-    };
-    fullscreenImageEl.onerror = () => {
-      fullscreenImageEl.classList.remove('visible');
-      fullscreenMissingEl.classList.add('visible');
-    };
-    fullscreenImageEl.src = src;
-  }
+  fullscreenPlayer.setItems(items);
 }
 
 function hideFullscreenMedia() {
   if (!fullscreenActive && !fullscreenOverlay.classList.contains('visible')) return;
   hideCover(fullscreenOverlay);
   fullscreenActive = false;
-  fullscreenSrc = null;
-  fullscreenVideoEl.classList.remove('visible');
-  fullscreenVideoEl.pause();
-  fullscreenVideoEl.removeAttribute('src');
-  fullscreenImageEl.classList.remove('visible');
-  fullscreenImageEl.removeAttribute('src');
+  fullscreenPlayer.setItems([]);
   fullscreenMissingEl.classList.remove('visible');
 }
 
@@ -974,7 +937,7 @@ async function pollState() {
       hideCountdown();
       hideManualOverlay();
       hideOffOverlay();
-      showFullscreenMedia(data.fullscreen, data.sync && data.sync.lastSyncAt);
+      showFullscreenMedia(data.fullscreen);
       stopWebcamMode();
       newsTicker.setEnabled(false);
     } else if (data.mode === 'manual') {

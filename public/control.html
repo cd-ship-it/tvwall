@@ -233,15 +233,9 @@
 
   <section>
     <h2>Fullscreen Video / Image (weekly)</h2>
-    <div class="status-line">Selected file: <b id="fullscreen-media-label">-</b></div>
+    <div class="status-line">Playlist: <b id="fullscreen-media-label">-</b></div>
     <div id="fullscreen-form">
-      <div class="row">
-        <label class="field">
-          Image / video (from Drive fullscreen_img)
-          <select id="fullscreen-file"></select>
-        </label>
-      </div>
-      <div class="days" id="fullscreen-days" style="margin-top: 10px;"></div>
+      <div class="days" id="fullscreen-days"></div>
       <div class="row" style="margin-top: 8px;">
         <label class="field">
           Start time
@@ -251,6 +245,10 @@
           End time
           <input type="time" id="fullscreen-end" step="60" />
         </label>
+        <label class="field">
+          Photo duration (seconds)
+          <input type="number" id="fullscreen-duration" min="1" step="1" />
+        </label>
       </div>
     </div>
     <div class="row" style="margin-top: 12px;">
@@ -258,7 +256,7 @@
       <button id="cancel-fullscreen" class="danger">Clear schedule</button>
       <span class="save-note" id="fullscreen-saved" style="display:none;">Saved</span>
     </div>
-    <div class="hint">Overrides Manual and Regular Hours on the selected days between start and end (Countdown still wins if its window is active). Videos loop indefinitely until end time, then the wall returns to the default view. Same-day windows only (no overnight). File must exist in Drive <code>fullscreen_img</code>. JPG/PNG/video expected at 2880×1080; otherwise letterboxed on black.</div>
+    <div class="hint">Loops every file in Drive <code>fullscreen_img/</code> (alphabetical) for the selected days between start and end. Photos show for the duration above (default 20s); videos play full length then advance. Overrides Manual and Regular Hours (Countdown still wins if active). Same-day windows only. JPG/PNG/video expected at 2880×1080; otherwise letterboxed on black.</div>
   </section>
 
   <section>
@@ -573,33 +571,6 @@ function syncScheduleForm(schedule) {
   ((schedule && schedule.windows) || []).forEach((w) => addSyncWindowRow(w));
 }
 
-function renderFullscreenFileOptions(files, selected) {
-  const sel = document.getElementById('fullscreen-file');
-  // Prefer the in-progress pick in the DOM so a status poll doesn't wipe
-  // an unsaved selection when focus has moved to days/times.
-  const current = sel.value || selected || '';
-  sel.innerHTML = '';
-  const none = document.createElement('option');
-  none.value = '';
-  none.textContent = files && files.length ? '(none selected)' : '(no files synced yet — sync Drive)';
-  sel.appendChild(none);
-
-  (files || []).forEach((f) => {
-    const opt = document.createElement('option');
-    opt.value = f.file;
-    opt.textContent = `${f.file} (${f.type})`;
-    if (f.file === current) opt.selected = true;
-    sel.appendChild(opt);
-  });
-  if (current && ![...sel.options].some((o) => o.value === current)) {
-    const missing = document.createElement('option');
-    missing.value = current;
-    missing.textContent = `${current} (missing from disk)`;
-    missing.selected = true;
-    sel.appendChild(missing);
-  }
-}
-
 function defaultBackgroundName(files) {
   const match = (files || []).find((f) => /default/i.test(String(f.file || '').split('/').pop()));
   return match ? match.file : '';
@@ -667,15 +638,15 @@ function collectFullscreenDays() {
 }
 
 function syncFullscreenForm(data) {
-  // Don't clobber unsaved file/days/times while focus is in those controls.
+  // Don't clobber unsaved days/times/duration while focus is in those controls.
   // Save/Clear sit outside #fullscreen-form so post-save refresh still applies.
   if (isEditing(document.getElementById('fullscreen-form'))) return;
 
   const fs = data.fullscreen || {};
-  renderFullscreenFileOptions(data.fullscreenFiles, fs.file);
   renderFullscreenDays(fs.days);
   document.getElementById('fullscreen-start').value = fs.start || '';
   document.getElementById('fullscreen-end').value = fs.end || '';
+  document.getElementById('fullscreen-duration').value = fs.duration || 20;
 }
 
 function collectCountdownWindows() {
@@ -766,9 +737,11 @@ async function refresh() {
     const cd = data.countdown || {};
     extra = `${cd.minutes || 5} min countdown`;
   } else if (mode === 'fullscreen') {
-    extra = data.fullscreen && data.fullscreen.file
-      ? data.fullscreen.file
-      : 'image not found';
+    const count = (data.fullscreenFiles || []).length;
+    const secs = (data.fullscreen && data.fullscreen.duration) || 20;
+    extra = count
+      ? `${count} file${count === 1 ? '' : 's'} · ${secs}s/photo`
+      : 'no files in fullscreen_img';
   } else if (mode === 'manual') {
     extra = (data.manual && data.manual.url) || 'no URL';
   } else if (mode === 'playlist') {
@@ -823,12 +796,19 @@ async function refresh() {
 
   {
     const fs = data.fullscreen || {};
-    let label = '(none selected)';
-    if (fs.file) {
-      const days = (fs.days && fs.days.length) ? fs.days.join('/') : 'no days';
-      const window = fs.start && fs.end ? `${fs.start}–${fs.end}` : 'no times';
+    const files = data.fullscreenFiles || [];
+    const count = files.length;
+    const secs = fs.duration || 20;
+    const scheduled = fs.days && fs.days.length && fs.start && fs.end;
+    let label = count
+      ? `${count} file${count === 1 ? '' : 's'} in fullscreen_img · ${secs}s/photo`
+      : '(no files synced yet — sync Drive)';
+    if (scheduled) {
+      const days = fs.days.join('/');
       const live = data.mode === 'fullscreen' ? ' · showing now' : '';
-      label = `${fs.file} · ${days} ${window}${live}`;
+      label += ` · ${days} ${fs.start}–${fs.end}${live}`;
+    } else {
+      label += ' · not scheduled';
     }
     document.getElementById('fullscreen-media-label').textContent = label;
   }
@@ -935,10 +915,10 @@ document.getElementById('save-fullscreen').onclick = async () => {
   const result = await api('/fullscreen', {
     method: 'POST',
     body: JSON.stringify({
-      file: document.getElementById('fullscreen-file').value || null,
       days: collectFullscreenDays(),
       start: document.getElementById('fullscreen-start').value,
       end: document.getElementById('fullscreen-end').value,
+      duration: Number(document.getElementById('fullscreen-duration').value),
     }),
   });
   if (result.error) {

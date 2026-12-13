@@ -298,10 +298,11 @@ const DEFAULT_SETTINGS = {
 };
 
 // JPG/PNG + video entries from fullscreen_img/ (including nested folders
-// the Drive mirror created). Used by /control's picker and by the kiosk
-// when mode is fullscreen.
-function getFullscreenFiles() {
-  return scanMediaDir(getFullscreenDir(), null, '', FULLSCREEN_IMAGE_EXTENSIONS);
+// the Drive mirror created). Used by /control's status and by the kiosk
+// when mode is fullscreen (loops the whole folder).
+function getFullscreenFiles(imageDuration) {
+  const duration = Number(imageDuration) > 0 ? Number(imageDuration) : 20;
+  return scanMediaDir(getFullscreenDir(), duration, '', FULLSCREEN_IMAGE_EXTENSIONS);
 }
 
 // Image entries from background/ for /control's wall-background picker.
@@ -408,12 +409,16 @@ function getPlaylist() {
   };
 }
 
-// Resolve the currently configured fullscreen media item (or null if the
-// chosen file is missing / unrecognized after a Drive prune).
+// Fullscreen playlist: every file in fullscreen_img/, images timed by the
+// configured duration (default 20s), videos play natural length.
 function getFullscreenMedia(fullscreen) {
-  if (!fullscreen || !fullscreen.file) return null;
-  const match = getFullscreenFiles().find((f) => f.file === fullscreen.file);
-  return match || null;
+  const duration = fullscreen && Number(fullscreen.duration) > 0
+    ? Number(fullscreen.duration)
+    : 20;
+  return {
+    items: getFullscreenFiles(duration),
+    duration,
+  };
 }
 
 module.exports = {

@@ -9,7 +9,9 @@ const LOCAL_DT_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
 
 const DEFAULT_REGULAR_HOURS = [{ days: ['Sun'], start: '09:00', end: '15:00' }];
 const DEFAULT_MANUAL = { enabled: false, url: '' };
-const DEFAULT_FULLSCREEN = { file: null, days: [], start: null, end: null };
+// Weekly window that loops every file in Drive fullscreen_img/. Images use
+// `duration` seconds each (default 20); videos play their natural length.
+const DEFAULT_FULLSCREEN = { days: [], start: null, end: null, duration: 20 };
 // Highest-priority cover: worship countdown page (CountdownClock/). Defaults
 // match Sunday Chinese service (9:25) and English service (10:55), five minutes
 // each. Chinese windows (start before switchTime) also keep the page up for
@@ -130,18 +132,40 @@ function normalizeManual(raw) {
   };
 }
 
+function fullscreenDuration(rawDuration) {
+  const n = positiveInt(rawDuration);
+  if (!n) return DEFAULT_FULLSCREEN.duration;
+  return n;
+}
+
 function normalizeFullscreen(raw) {
-  if (!raw || typeof raw !== 'object') return { ...DEFAULT_FULLSCREEN };
-  const file = typeof raw.file === 'string' && raw.file.trim() ? raw.file.trim() : null;
+  if (!raw || typeof raw !== 'object') {
+    return {
+      days: [],
+      start: null,
+      end: null,
+      duration: DEFAULT_FULLSCREEN.duration,
+    };
+  }
   const days = Array.isArray(raw.days) ? raw.days.filter((d) => DAY_NAMES.includes(d)) : [];
   const start = normalizeClock(raw.start);
   const end = normalizeClock(raw.end);
   return {
-    file,
     days: [...new Set(days)],
     start,
     end,
+    duration: fullscreenDuration(raw.duration),
   };
+}
+
+function isFullscreenScheduled(fullscreen) {
+  return !!(
+    fullscreen &&
+    Array.isArray(fullscreen.days) &&
+    fullscreen.days.length > 0 &&
+    fullscreen.start &&
+    fullscreen.end
+  );
 }
 
 function cloneCountdownWindow(w) {
@@ -249,7 +273,7 @@ function isRegularHours(windows, now = new Date()) {
 }
 
 function isFullscreenActive(fullscreen, now = new Date()) {
-  if (!fullscreen || !fullscreen.file) return false;
+  if (!isFullscreenScheduled(fullscreen)) return false;
   return isWithinWindow(fullscreen, now);
 }
 
@@ -452,9 +476,7 @@ function describeSyncCadence(schedule, now = new Date()) {
   };
 }
 
-function validateFullscreen({ file, days, start, end }, availableNames) {
-  if (typeof file !== 'string' || !file.trim()) return { error: 'Select a fullscreen image or video' };
-  if (!availableNames.has(file)) return { error: 'file must exist in fullscreen_img' };
+function validateFullscreen({ days, start, end, duration }) {
   const startClock = normalizeClock(start);
   const endClock = normalizeClock(end);
   if (!startClock || !endClock) return { error: 'start and end must be HH:MM' };
@@ -465,13 +487,15 @@ function validateFullscreen({ file, days, start, end }, availableNames) {
   if (days.some((d) => !DAY_NAMES.includes(d))) {
     return { error: `days must be ${DAY_NAMES.join(', ')}` };
   }
+  const secs = positiveInt(duration);
+  if (!secs) return { error: 'photo duration must be a positive number of seconds' };
   return {
     ok: true,
     fullscreen: {
-      file: file.trim(),
       days: [...new Set(days)],
       start: startClock,
       end: endClock,
+      duration: secs,
     },
   };
 }
@@ -540,8 +564,7 @@ function endOfCurrentFullscreenWindow(fullscreen, now) {
 }
 
 function nextFullscreenStart(fullscreen, now) {
-  if (!fullscreen || !fullscreen.file || !fullscreen.start || !fullscreen.end) return null;
-  if (!Array.isArray(fullscreen.days) || fullscreen.days.length === 0) return null;
+  if (!isFullscreenScheduled(fullscreen)) return null;
   let best = null;
   for (let dayOffset = 0; dayOffset < 8; dayOffset++) {
     const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset);

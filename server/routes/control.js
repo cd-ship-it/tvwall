@@ -57,7 +57,7 @@ router.get('/api/status', (req, res) => {
     zoneScan: state.zoneScan,
     prayers: state.prayers,
     playlist: playlist.playlist,
-    fullscreenFiles: getFullscreenFiles(),
+    fullscreenFiles: getFullscreenFiles(config.fullscreen && config.fullscreen.duration),
     fullscreen: config.fullscreen,
     backgroundFiles: getBackgroundFiles(),
     background: {
@@ -196,11 +196,10 @@ router.post('/api/manual', express.json(), (req, res) => {
   });
 });
 
-// Weekly fullscreen window. File must exist on disk; days + start/end required.
-// Videos loop for the whole window; when it ends the wall returns to default.
+// Weekly fullscreen window. Loops every file in Drive fullscreen_img/ for
+// the scheduled days/times; images use `duration` seconds each (default 20).
 router.post('/api/fullscreen', express.json(), (req, res) => {
-  const availableNames = new Set(getFullscreenFiles().map((f) => f.file));
-  const result = validateFullscreen(req.body, availableNames);
+  const result = validateFullscreen(req.body);
   if (result.error) {
     return res.status(400).json({ error: result.error });
   }
@@ -245,10 +244,10 @@ router.post('/api/fullscreen-cancel', express.json(), (req, res) => {
   const current = loadConfig().fullscreen;
   const config = updateSettings({
     fullscreen: {
-      file: current.file || null,
       days: [],
       start: null,
       end: null,
+      duration: current.duration || 20,
     },
   });
   state.mode = computeMode();
